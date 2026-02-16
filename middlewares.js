@@ -1,0 +1,50 @@
+const employee=require("./models/employee_schema")
+const role=require('./models/role_schema')
+const leave=require('./models/leave_schema')
+const mongoose= require("mongoose")
+exports.validEmployee=(req,res,next)=>{
+    if (!req.session.role){
+        return res.status(401).send("Unauthorized...not allowed XX")
+    }
+    next()
+}
+
+exports.validEmployeeApprover=async(req,res,next)=>{
+    const id =req.params.id
+    const emp1 = await employee.findById(id)
+    if (!emp1){
+        return res.send("user does not exists....!!")}
+    const role1= await role.findById(emp1.role_id)
+    const emp_role= role1.priority
+    const user_role= req.session.role
+    
+    if ((emp_role>=5 && user_role<=4)||(emp_role<=4 && emp_role!=1 && emp_role>user_role)){
+        return next()
+    }
+    else{
+        return res.status(401).send("you not allowed to perform this operation...X")
+    }
+    }
+
+exports.validLeaveApprover=async(req,res,next)=>{
+        const leaveData= await leave.findById(req.params.id)
+        if (!leaveData) {
+             return res.status(404).send({message: "aslkj"});
+        }
+        const empData = await employee.aggregate([{ $match: { _id: new mongoose.Types.ObjectId(leaveData.employee_id )}}]);
+        const role1 = await role.aggregate([{ $match: { _id: new mongoose.Types.ObjectId(empData[0].role_id )} }]);
+
+        const emp_role = role1[0].priority;
+        const user_role = req.session.role;
+    
+        if (
+          (emp_role >= 6 && user_role <= 5) ||
+          (emp_role <= 4 && emp_role !== 1 && emp_role > user_role)
+        ) {
+            return next()
+        }
+    else{
+        return res.status(401).send("you not allowed to perform this operation...X")
+    }
+    }
+    

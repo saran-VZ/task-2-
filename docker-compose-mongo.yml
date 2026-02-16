@@ -1,0 +1,21 @@
+services:
+  mongo:
+    image: mongo:7
+    container_name: my_mongo
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: root
+      MONGO_INITDB_ROOT_PASSWORD: rootpassword
+      MONGO_INITDB_DATABASE: management_system
+    volumes:
+      - mongo_data:/data/db
+    ports:
+      - "27017:27017" 
+    networks:
+      - myapp-network
+
+volumes:
+  mongo_data:
+
+networks:
+  myapp-network:
+    external: true
