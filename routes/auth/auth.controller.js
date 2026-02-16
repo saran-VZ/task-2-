@@ -1,4 +1,3 @@
-require("dotenv").config();
 const {AuthService} = require("./auth.class");
 
 const authService = new AuthService();
@@ -40,19 +39,19 @@ exports.signin = async (req, res) => {
       password,
       users[0].password
     );
-
     if (!isMatch) {
       return res.status(401).json({ message: "Invalid credentials" });
     }
 
     const emp = await authService.getEmployeeById(users[0].employee_id);
     
-    req.session.role = null
+    delete req.session.employeeId
+    delete req.session.role
     if (emp.length && emp[0].employee_status === "accepted") {
       const role = await authService.getRoleById(emp[0].role_id);
       req.session.role = role[0]?.priority;
+      req.session.employeeId= emp[0]?._id;
     }
-
     req.session.userId = users[0]._id;
     req.session.email = users[0].email;
 
@@ -64,6 +63,20 @@ exports.signin = async (req, res) => {
     });
   } catch (err) {
     res.status(500).send(err.message);
+  }
+};
+exports.logout = async (req, res) => {
+  try {
+    await authService.logout(req.session);
+
+    res.clearCookie("connect.sid"); 
+    res.status(200).send("Logged out successfully");
+
+  } catch (err) {
+    if (err.message === "LOGOUT_FAILED") {
+      return res.status(500).send("Logout failed");
+    }
+    res.status(500).send("Something went wrong");
   }
 };
 

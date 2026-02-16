@@ -59,6 +59,17 @@ class AuthService {
     const role1 = new role({ priority, name });
     return await role1.save();
   }
+
+    logout(session) {
+    return new Promise((resolve, reject) => {
+      session.destroy(err => {
+        if (err) {
+          return reject(new Error("LOGOUT_FAILED"));
+        }
+        resolve(true);
+      });
+    });
+  }
 }
 
 module.exports = {AuthService};

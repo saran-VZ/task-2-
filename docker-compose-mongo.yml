@@ -7,7 +7,7 @@ services:
       MONGO_INITDB_ROOT_PASSWORD: rootpassword
       MONGO_INITDB_DATABASE: management_system
     volumes:
-      - mongo_data:/data/db
+      - ./../mongo_data:/data/db
     ports:
       - "27017:27017" 
     networks:

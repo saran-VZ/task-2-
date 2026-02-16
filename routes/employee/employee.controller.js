@@ -4,7 +4,6 @@ const employeeService = new EmployeeClass();
 exports.getAllEmployees = async (req, res) => {
   try {
     const employees = await employeeService.getAllEmployees(req.query);
-
     res.json({
       count: employees.length,
       data: employees
@@ -21,7 +20,7 @@ exports.editById = async (req, res) => {
   try {
     const result = await employeeService.editById(
       req.params.id,
-      req.body);
+      req.body, req.session.employeeId);
     res.status(200).json(result);
   } catch (err) {
     if (err.message === "EMPLOYEE_NOT_FOUND") {
