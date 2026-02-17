@@ -21,8 +21,11 @@ exports.sessionInitialization=
   });
 
 exports.isAuthenticated=(req, res, next)=>{
+  try{
   if (!req.session.userId) {
     return res.status(401).json({ message: "session not exists or expired" });
   }
   next();
-}
+}catch(err){
+  res.status(500).send({message:err.message})
+}}

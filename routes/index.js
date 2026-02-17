@@ -10,7 +10,7 @@ const {sessionUpdate, validEmployee} = require("../middlewares")
 
 
 router.use('/auth', authRouter);
-//router.use(isAuthenticated)
+router.use(isAuthenticated)
 router.use(validEmployee)
 router.use(sessionUpdate)
 router.use('/emp', empRouter);
