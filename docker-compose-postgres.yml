@@ -1,0 +1,18 @@
+version: "3.8"
+
+services:
+  postgres:
+    image: postgres:15
+    container_name: my_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: Admin@123
+      POSTGRES_DB: leave_management
+    ports:
+      - "5432:5432"
+    networks:
+      - myapp-network
+
+networks:
+  myapp-network:
+    external: true

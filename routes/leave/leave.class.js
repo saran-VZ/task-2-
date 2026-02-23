@@ -1,11 +1,10 @@
-const role = require("../../models/role_schema");
-const employee = require("../../models/employee_schema");
-const leave = require("../../models/leave_schema");
-const mongoose = require("mongoose");
+const pool = require("../../config/db");
 
 class LeaveClass {
 
   async leaveRequest(data, userRole) {
+    const client = await pool.connect();
+
     try {
       const {
         type,
@@ -16,39 +15,28 @@ class LeaveClass {
         to_date
       } = data;
 
-      const leaveDoc = new leave({
-        type,
-        reason,
-        approver,
-        employee_id,
-        from_date,
-        to_date
-      });
+      await client.query("BEGIN");
 
-      const approverData = await employee.aggregate([
-        {
-          $match: {
-            _id: new mongoose.Types.ObjectId(approver)
-          }
-        }
-      ]);
+      const approverResult = await client.query(
+        "SELECT * FROM employees WHERE id = $1",
+        [approver]
+      );
 
-      if (!approverData.length) {
+      if (!approverResult.rows.length) {
         throw new Error("INVALID_APPROVER");
       }
 
-      const roleData = await role.aggregate([
-        {
-          $match: {
-            _id: new mongoose.Types.ObjectId(approverData[0].role_id)
-          }
-        }
-      ]);
+      const approverData = approverResult.rows[0];
 
-      const approverRolePriority = roleData[0].priority;
+      const roleResult = await client.query(
+        "SELECT * FROM roles WHERE id = $1",
+        [approverData.role_id]
+      );
+
+      const approverRolePriority = roleResult.rows[0].hierarchy_level;
 
       if (
-        (userRole < approverRolePriority )||
+        (userRole < approverRolePriority) ||
         (userRole > 6 && approverRolePriority > 6)
       ) {
         throw new Error("INVALID_APPROVER");
@@ -65,41 +53,69 @@ class LeaveClass {
         throw new Error("INVALID_DATE");
       }
 
-      const empData = await employee.aggregate([
-        {
-          $match: {
-            _id: new mongoose.Types.ObjectId(employee_id)
-          }
-        }
-      ]);
+      const empResult = await client.query(
+        "SELECT * FROM employees WHERE id = $1",
+        [employee_id]
+      );
 
-      if (!empData.length) {
+      if (!empResult.rows.length) {
         throw new Error("EMPLOYEE_NOT_FOUND");
       }
 
-      if (leaveDays > empData[0].available_leaves) {
+      const empData = empResult.rows[0];
+
+      if (leaveDays > empData.available_leaves) {
         throw new Error("INSUFFICIENT_LEAVES");
       }
 
-      await leaveDoc.save();
+      await client.query(
+        `
+        INSERT INTO leaves
+        (type, reason, approver_id, employee_id, from_date, to_date, status)
+        VALUES ($1, $2, $3, $4, $5, $6, 'pending')
+        `,
+        [type, reason, approver, employee_id, from_date, to_date]
+      );
+
+      await client.query("COMMIT");
+
       return true;
 
     } catch (err) {
+      await client.query("ROLLBACK");
       throw err;
+    } finally {
+      client.release();
     }
   }
 
   async leaveAcceptance(leaveId, leave_status, approved_by) {
+    const client = await pool.connect();
+
     try {
-      const leaveData = await leave.findById(leaveId);
-      if (!leaveData) {
+      await client.query("BEGIN");
+
+      const leaveResult = await client.query(
+        "SELECT * FROM leaves WHERE id = $1",
+        [leaveId]
+      );
+
+      if (!leaveResult.rows.length) {
         throw new Error("LEAVE_NOT_FOUND");
       }
 
-      const empData = await employee.findById(leaveData.employee_id);
-      if (!empData) {
+      const leaveData = leaveResult.rows[0];
+
+      const empResult = await client.query(
+        "SELECT * FROM employees WHERE id = $1",
+        [leaveData.employee_id]
+      );
+
+      if (!empResult.rows.length) {
         throw new Error("EMPLOYEE_NOT_FOUND");
       }
+
+      const empData = empResult.rows[0];
 
       const fromDate = new Date(leaveData.from_date);
       const toDate = new Date(leaveData.to_date);
@@ -112,30 +128,35 @@ class LeaveClass {
         throw new Error("INSUFFICIENT_LEAVES");
       }
 
-      const updatedLeave = await leave.findByIdAndUpdate(
-        leaveId,
-        {
-          $set: {
-            leave_status,
-            approved_by
-          }
-        },
-        { new: true, runValidators: true }
+      const updatedLeave = await client.query(
+        `
+        UPDATE leaves
+        SET status = $1,
+            approved_by = $2
+        WHERE id = $3
+        RETURNING *
+        `,
+        [leave_status, approved_by, leaveId]
       );
 
-      await employee.findByIdAndUpdate(
-        empData._id,
-        {
-          $inc: {
-            available_leaves: -leaveDays
-          }
-        }
+      await client.query(
+        `
+        UPDATE employees
+        SET available_leaves = available_leaves - $1
+        WHERE id = $2
+        `,
+        [leaveDays, empData.id]
       );
 
-      return updatedLeave;
+      await client.query("COMMIT");
+
+      return updatedLeave.rows[0];
 
     } catch (err) {
+      await client.query("ROLLBACK");
       throw err;
+    } finally {
+      client.release();
     }
   }
 
@@ -146,52 +167,37 @@ class LeaveClass {
       }
 
       const { status, sort } = query;
-      const pipeline = [];
 
-      pipeline.push({
-        $match: {
-          approver: new mongoose.Types.ObjectId(employeeId)
-        }
-      });
+      let sql = ` SELECT 
+          l.id,
+          l.type,
+          l.reason,
+          l.from_date,
+          l.to_date,
+          l.status,
+          l.created_at,
+          e.id AS employee_id,
+          e.employee_name,
+          e.official_mail_id
+        FROM leaves l
+        JOIN employees e ON l.employee_id = e.id
+        WHERE l.approver_id = $1
+      `;
+
+      const values = [employeeId];
 
       if (status) {
-        pipeline.push({
-          $match: { leave_status: status }
-        });
+        values.push(status);
+        sql += ` AND l.leave_status = $${values.length}`;
       }
-
-      pipeline.push(
-        {
-          $lookup: {
-            from: "employees",
-            localField: "employee_id",
-            foreignField: "_id",
-            as: "employee"
-          }
-        },
-        { $unwind: "$employee" },
-        {
-          $project: {
-            type: 1,
-            reason: 1,
-            from_date: 1,
-            to_date: 1,
-            leave_status: 1,
-            created_on: 1,
-            employee_id: "$employee._id",
-            employee_name: "$employee.employee_name",
-            official_mail_id: "$employee.official_mail_id"
-          }
-        }
-      );
 
       if (sort) {
-        pipeline.push({
-          $sort: { created_on: sort === "asc" ? 1 : -1 }
-        });
+        sql += ` ORDER BY l.created_on ${sort === "asc" ? "ASC" : "DESC"}`;
       }
 
-      return await leave.aggregate(pipeline);
+      const result = await pool.query(sql, values);
+
+      return result.rows;
 
     } catch (err) {
       throw err;
