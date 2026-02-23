@@ -3,13 +3,15 @@ const role=require('./models/role_schema')
 const leave=require('./models/leave_schema')
 const mongoose= require("mongoose")
 
+const { redisClient } = require("./config/redis");
+
 exports.validEmployee=(req,res,next)=>{
   try{
     if (!req.session.role){
         return res.status(401).send("Unauthorized...not allowed XX")
     }
     next()
-}catch(err){
+  }catch(err){
     res.status(500).send({message:err.message})
 }}
 
@@ -82,4 +84,31 @@ exports.sessionUpdate= async(req,res,next)=>{
     }}
 
 
-    
+exports.cache = (keyGenerator, ttl = 300) => {
+  return async (req, res, next) => {
+    const key = keyGenerator(req);
+
+    try {
+      const cachedData = await redisClient.get(key);
+
+      if (cachedData) {
+        console.log("Cache HIT:", key);
+        return res.json(JSON.parse(cachedData));
+      }
+
+      console.log("Cache MISS:", key);
+
+      const originalJson = res.json.bind(res);
+
+      res.json = async (body) => {
+        await redisClient.setEx(key, ttl, JSON.stringify(body));
+        originalJson(body);
+      };
+
+      next();
+    } catch (err) {
+      console.error(err);
+      next();
+    }
+  };
+};

@@ -3,7 +3,7 @@ const EmployeeService = require("./employee.class");
 exports.getAllEmployees = async (req, res) => {
   try {
     const employeeService = new EmployeeService();
-    const employees = await employeeService.getAllEmployees(req.query);
+    const employees = await employeeService.getAllEmployees(req.query, req.session.userId);
 
     res.json({
       count: employees.length,
@@ -12,7 +12,7 @@ exports.getAllEmployees = async (req, res) => {
 
   } catch (err) {
     res.status(500).json({ message: err.message });
-  }
+  } 
 };
 
 exports.editById = async (req, res) => {
@@ -23,7 +23,7 @@ exports.editById = async (req, res) => {
       id: req.params.id,
       body: req.body,
       enrolledBy: req.session.employeeId
-    });
+    },req.session.userId);
 
     res.status(200).json(result);
 

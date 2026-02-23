@@ -1,6 +1,8 @@
 const express = require("express");
 const app = express();
 
+const { connectRedis } = require("./config/redis");
+
 const { sessionInitialization } = require("./session_aunthenticate");
 
 const appRouter = require("./routes/index");
@@ -10,7 +12,12 @@ app.use(cookieParser());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+
 const mongoose = require("mongoose");
+
+(async () => {
+  await connectRedis();
+})();
 
 async function connectToDB() {
   try {
@@ -22,6 +29,7 @@ async function connectToDB() {
 }
 
 connectToDB();
+
 
 app.use(sessionInitialization);
 

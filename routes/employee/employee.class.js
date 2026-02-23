@@ -2,10 +2,20 @@ const role = require("../../models/role_schema");
 const employee = require("../../models/employee_schema");
 const mongoose = require("mongoose");
 
+const { getCache, setCache, deleteCache } = require("../../utils/cache");
+
 class EmployeeService {
 
-  async getAllEmployees(query) {
+  async getAllEmployees(query,userId) {
     try {
+
+      const cacheKey = `cache:session:${userId}:getAllEmployees`;
+
+      const cachedData = await getCache(cacheKey);
+      if (cachedData) {
+        console.log("retrived cahced data...")
+        return cachedData;
+      }
       const { status, employee_id, role: roleName, sort } = query;
 
       const pipeline = [];
@@ -54,13 +64,15 @@ class EmployeeService {
           }
         }
       });
-      return await employee.aggregate(pipeline);
+      const allEmployees=  await employee.aggregate(pipeline);
+      await setCache(cacheKey, allEmployees, 300);
+      return allEmployees;
     } catch (err) {
       throw err;
     }
   }
 
-  async editById({ id, body, enrolledBy }) {
+  async editById({ id, body, enrolledBy },userId) {
     try {
       const {
         branch,
@@ -94,6 +106,8 @@ class EmployeeService {
         updatedEmployee.role_id,
         { $inc: { employee_count: 1 } }
       );
+     await deleteCache(`cache:session:${userId}:getAllEmployees`);
+      
 
       return updatedEmployee;
 
